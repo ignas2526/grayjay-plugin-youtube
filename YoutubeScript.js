@@ -53,6 +53,8 @@ const URL_YOUTUBE_SPONSORBLOCK = "https://sponsor.ajay.app/api/skipSegments?vide
 const URL_YOUTUBE_DEARROW = "https://sponsor.ajay.app/api/branding?videoID=";
 
 const URL_YOUTUBE_RSS = "https://www.youtube.com/feeds/videos.xml?channel_id=";
+//Playlist with only the shorts of a channel, followed by the channel id without UC
+const URL_YOUTUBE_RSS_SHORTS = "https://www.youtube.com/feeds/videos.xml?playlist_id=UUSH";
 
 //Newest to oldest
 const CIPHER_TEST_HASHES = ["99f55c01", "4eecba16", "4e51e895", "3510b6ff", "5d93cfdb", "3062cec8", "bce13099", "e237d4c5", "87644c66", "bcd893b3", "6956a038", "17ad44a3", "29a37ef6", "81567a87", "475ca5fd", "093288cd", "b7ed0796", "20830619", "4fcd6e4a", "c8dbda2a", "7795af42", "d50f54ef", "e7567ecf", "3bb1f723", "3400486c", "b22ef6e7", "a960a0cb", "178de1f2", "4eae42b1", "f98908d1", "0e6aaa83", "d0936ad4", "8e83803a", "30857836", "4cc5d082", "f2f137c6", "1dda5629", "23604418", "71547d26", "b7910ca8"];
@@ -3928,10 +3930,11 @@ source.getChannelPlaylists = (url) => {
 }
 
 source.getPeekChannelTypes = () => {
-	return [Type.Feed.Videos, Type.Feed.Mixed];
+	return Type.Feed.Shorts ? [Type.Feed.Videos, Type.Feed.Mixed, Type.Feed.Shorts] : [Type.Feed.Videos, Type.Feed.Mixed];
 }
 source.peekChannelContents = function(url, type, allowChannelFetch) {
-    if(type != Type.Feed.Mixed && type != Type.Feed.Videos)
+    const isShorts = !!type && type == Type.Feed.Shorts;
+    if(type != Type.Feed.Mixed && type != Type.Feed.Videos && !isShorts)
         return [];
 
 	if(allowChannelFetch && !REGEX_VIDEO_CHANNEL_URL.test(url)) {
@@ -3945,10 +3948,13 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
     const id = removeQuery(match[2]);
     if(!id)
         return {};
-    const rssUrl = URL_YOUTUBE_RSS + id;
+    const rssUrl = isShorts ? URL_YOUTUBE_RSS_SHORTS + id.replace(/^UC/, "") : URL_YOUTUBE_RSS + id;
 
     const xmlResp = http.GET(rssUrl, {});
 
+    //Channels without shorts don't have the shorts playlist
+    if(isShorts && xmlResp.code == 404)
+        return [];
     if(!xmlResp.isOk)
         return null;
 
@@ -3983,8 +3989,15 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
 			statistics = findTag(community, "media:statistics");
 
 		let videoUrl = entry.children.find(x=>x.name == "link").attributes["href"];
-		if(videoUrl.indexOf("/shorts/"))
+		if(videoUrl.includes("/shorts/") != isShorts)
 			continue;
+
+		const videoId = entry.children.find(x=>x.name == 'yt:videoid').value;
+		const thumbnails = [new Thumbnail(thumbnail?.attributes["url"], 1)];
+		if(isShorts) {
+			videoUrl = URL_BASE + "/watch?v=" + videoId;
+			thumbnails.push(new Thumbnail("https://i.ytimg.com/vi/" + videoId + "/oardefault.jpg", 2));
+		}
 
 		let dateToUse = 0;
 		try {
@@ -4000,11 +4013,9 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
 		
 
         videos.push(new PlatformVideo({
-			id: new PlatformID(PLATFORM, entry.children.find(x=>x.name == 'yt:videoid').value, config.id),
+			id: new PlatformID(PLATFORM, videoId, config.id),
 			name: escapeUnicode(group.children.find(x=>x.name == 'media:title').value),
-			thumbnails: new Thumbnails([
-			    new Thumbnail(thumbnail?.attributes["url"], 1)
-			]),
+			thumbnails: new Thumbnails(thumbnails),
 			author: author,
 			uploadDate: dateToUse,
 			duration: 0,
