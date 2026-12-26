@@ -686,9 +686,11 @@ source.getHome = (initialDataOverride, customHtml) => withAuthenticationRenewal(
 	if(bridge.isLoggedIn() && isSignedOutResponse(initialData))
 		throw new ScriptLoginRequiredException("YouTube Home is signed out");
 
+	//Shorts on Home don't mention their channel
+	const contextData = (!!_settings?.showShortsOnHome) ? { allowShorts: true, allowNoAuthor: true, includeShelfShorts: true } : {};
 	let tabs = [];
 	try {
-		tabs = extractPage_Tabs(initialData);
+		tabs = extractPage_Tabs(initialData, contextData);
 	}
 	catch(ex) {
 		log("Failed to extract tabs");
@@ -701,7 +703,7 @@ source.getHome = (initialDataOverride, customHtml) => withAuthenticationRenewal(
 	}
     if(tabs[0].videos.length > 0) {
 		try {
-			let pager = new RichGridPager(tabs[0], {}, USE_MOBILE_PAGES, true);
+			let pager = new RichGridPager(tabs[0], contextData, USE_MOBILE_PAGES, true);
 			
 			if(initialDataOverride && initialDataOverride.responseContext)
 				pager.hasMore = false;
@@ -3983,8 +3985,12 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
 			statistics = findTag(community, "media:statistics");
 
 		let videoUrl = entry.children.find(x=>x.name == "link").attributes["href"];
-		if(videoUrl.indexOf("/shorts/"))
-			continue;
+		const videoId = entry.children.find(x=>x.name == 'yt:videoid').value;
+		if(videoUrl.includes("/shorts/")) {
+			if(!_settings?.showShortsInSubscriptions)
+				continue;
+			videoUrl = URL_BASE + "/watch?v=" + videoId;
+		}
 
 		let dateToUse = 0;
 		try {
@@ -4000,7 +4006,7 @@ source.peekChannelContents = function(url, type, allowChannelFetch) {
 		
 
         videos.push(new PlatformVideo({
-			id: new PlatformID(PLATFORM, entry.children.find(x=>x.name == 'yt:videoid').value, config.id),
+			id: new PlatformID(PLATFORM, videoId, config.id),
 			name: escapeUnicode(group.children.find(x=>x.name == 'media:title').value),
 			thumbnails: new Thumbnails([
 			    new Thumbnail(thumbnail?.attributes["url"], 1)
@@ -10293,6 +10299,8 @@ function extractRichGridRenderer_Shelves(richGridRenderer, contextData) {
 		switchKey(content, {
 			richSectionRenderer(renderer) {
 				shelves.push(extractRichSectionRenderer_Shelf(renderer, contextData));
+				if(contextData?.includeShelfShorts)
+					videos.push(...extractShelf_Shorts(renderer.content, contextData));
 			},
 			richItemRenderer(renderer) {
 				videos.push(extractRichItemRenderer_Video(renderer, contextData));
@@ -10307,6 +10315,9 @@ function extractRichGridRenderer_Shelves(richGridRenderer, contextData) {
 		            shelves = shelves.concat(items.shelves);
 		        if(items.videos)
 		            videos = videos.concat(items.videos);
+		        if(contextData?.includeShelfShorts)
+		            for(let item of renderer.contents ?? [])
+		                videos.push(...extractShelf_Shorts(item, contextData));
 			},
 			default(name) {
 				log("Unknown shelf/section renderer in extractRichGridRenderer_Shelves: " + name);
@@ -10598,6 +10609,14 @@ function extractRichSectionRenderer_Shelf(sectionRenderer, contextData) {
 			//throw new ScriptException("Unknown shelf renderer: " + name);
 		}
 	});
+}
+//The type of shelf that holds shorts differs between pages, so any with a list of items is accepted
+function extractShelf_Shorts(shelf, contextData) {
+	const renderer = shelf ? Object.values(shelf)[0] : null;
+	const items = renderer?.contents ?? renderer?.items;
+	if(!Array.isArray(items))
+		return [];
+	return switchKeyVideos(items.map(x=>x?.richItemRenderer?.content ?? x).filter(x=>x?.shortsLockupViewModel), contextData);
 }
 function extractRichShelfRenderer_Shelf(shelfRenderer, contextData) {
 	const shelf = {

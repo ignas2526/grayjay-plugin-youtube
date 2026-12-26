@@ -186,6 +186,26 @@
 			"default": "false"
 		},
 		{
+			"variable": "shortsHeader",
+			"name": "Shorts",
+			"description": "Choose where Shorts are shown between regular videos.",
+			"type": "Header"
+		},
+		{
+			"variable": "showShortsOnHome",
+			"name": "Show on Home",
+			"description": "Show the Shorts that YouTube recommends on Home. They have no channel name or date.",
+			"type": "Boolean",
+			"default": "false"
+		},
+		{
+			"variable": "showShortsInSubscriptions",
+			"name": "Show in Subscriptions",
+			"description": "Show Shorts from channels that are updated using RSS feeds. Not all channels are, so some Shorts will be missing.",
+			"type": "Boolean",
+			"default": "false"
+		},
+		{
 			"variable": "youtubeDislikerHeader",
 			"name": "Return Youtube Dislike",
 			"description": "This is a third-party database of video dislikes that combines historic data, crowd-sourced data, and estimations, and may not be accurate.\n\n(Using https://returnyoutubedislike.com)",
